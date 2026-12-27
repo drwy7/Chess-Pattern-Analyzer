@@ -58,7 +58,12 @@ class LichessClient(
                     attempt++
                     continue
                 }
-                throw ex
+                // Не отдаём наружу HTML-страницу Lichess: пользователю нужно короткое
+                // человеческое сообщение, а не 404 Not Found: "<!DOCTYPE html ...".
+                if (ex.statusCode == HttpStatus.NOT_FOUND) {
+                    throw IllegalStateException("Игрок «$nickname» не найден на Lichess — проверь ник")
+                }
+                throw IllegalStateException("Lichess ответил ошибкой ${ex.statusCode.value()} — попробуй позже")
             } catch (ex: HttpServerErrorException) {
                 if (attempt < 2) {
                     Thread.sleep(backoffMs)
@@ -66,7 +71,7 @@ class LichessClient(
                     attempt++
                     continue
                 }
-                throw ex
+                throw IllegalStateException("Lichess временно недоступен — попробуй позже")
             }
         }
     }

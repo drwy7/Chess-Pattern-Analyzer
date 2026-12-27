@@ -103,7 +103,28 @@ GET /api/v1/insights?player=nick
 Прогресс обновляется по стадиям: `0/total` → `total/total` (Stockfish считает набор одним
 batch-вызовом, поэтому «попартийного» прогресса внутри разбора нет).
 
-## Что появится дальше (см. Roadmap.md, M2)
+## Тренировки (M3)
+
+```http
+POST /api/v1/training/generate   { "player": "nick", "count": 10 }
+→ { "created": 5, "skippedExisting": 0, "totalTasks": 5, "note": null }
+
+GET /api/v1/training/next?player=nick
+→ { "id": "...", "fen": "...", "phase": "middlegame", "severity": "blunder", "cpLoss": 558 }
+   (204, если повторять нечего)
+
+POST /api/v1/training/answer
+{ "player": "nick", "taskId": "...", "move": "Rf8", "durationMs": 1500 }
+→ { "correct": true, "correctMoveSan": "Rf8", "dueAt": "...", "intervalDays": 1, "reps": 1 }
+
+GET /api/v1/training/stats?player=nick
+→ { "totalTasks": 5, "dueNow": 4, "attempts": 2, "correctAnswers": 1, "accuracy": 0.5 }
+```
+
+Ответ задачи (`best_move`) в `next` не отдаётся — проверка на сервере. SRS: верно —
+1 → 3 → 7 дней (дальше `interval × ease`), ошибка — возврат через 10 минут.
+
+## Что появится дальше (см. Roadmap.md, M6)
 
 - Очередь задач и прогресс импорта (50 партий за раз).
 - Lichess OAuth: вход и приватные партии.

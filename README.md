@@ -6,10 +6,28 @@
 
 Исходный замысел описан в [Passport.md](Passport.md).
 
-> **Статус: M2 закрыта.** Импорт идёт через очередь заданий на PostgreSQL (`SKIP LOCKED`),
-> клиент показывает прогресс, до 50 партий за раз (проверено: 51.7 с). Lichess на M1/M2 —
-> по Personal Access Token (Bearer). Вход пользователей через OAuth 2.0 + PKCE, редизайн
-> по макету и тренировки — следующие вехи: [Roadmap.md](Roadmap.md).
+> **Статус: M3 закрыта.** Онбординг → Home → Диагноз → Разбор партии → Тренировка → Прогресс.
+> Задачи из собственных ошибок, SRS и замер «до/после» работают в приложении.
+> Вход через OAuth 2.0 + PKCE (M6) — следующий шаг: [Roadmap.md](Roadmap.md).
+
+## Как это выглядит
+
+| Онбординг | Home · светлая | Home · тёмная |
+|---|---|---|
+| ![Онбординг](docs/screenshots/01-onboarding.png) | ![Home](docs/screenshots/02-home.png) | ![Home в тёмной теме](docs/screenshots/03-home-dark.png) |
+
+| Диагноз | Разбор партии | Тренировка |
+|---|---|---|
+| ![Диагноз](docs/screenshots/04-diagnosis.png) | ![Разбор партии](docs/screenshots/06-review.png) | ![Тренировка](docs/screenshots/07-training.png) |
+
+| Фидбек | Итог тренировки | Прогресс |
+|---|---|---|
+| ![Фидбек](docs/screenshots/08-training-feedback.png) | ![Итог](docs/screenshots/09-training-done.png) | ![Прогресс](docs/screenshots/10-progress.png) |
+
+Палитра — фиолетовая основа, золото и мята во вторичных ролях; фон — живые «ауры»
+с медленным дрейфом. Заголовки серифные. Логотип — слон: в светлой теме белый на
+фиолетовом медальоне, при нажатии чёрный слон «съедает» белого и тема становится
+тёмной (Compose Canvas-анимация). Скриншоты сняты с реального аккаунта `d14w7`.
 
 ## Структура репозитория
 
@@ -27,9 +45,9 @@ ChessPatternAnalyzer/
 
 | Часть | Состояние | Проверка |
 |---|---|---|
-| ML | Разбор PGN: cp-loss по ходам, точность, фазы, ошибки, детекторы паттернов, «надлом» | `GET /health`, `POST /api/v1/analyze`, Swagger `/docs` |
-| Backend | Очередь импорта на PostgreSQL, кэш разбора, витрина API, до 50 партий | `POST /api/v1/import`, `GET /api/v1/jobs/{id}`, `GET /api/v1/insights` |
-| Android | Экран ника → прогресс → «Диагноз» и список партий | `./gradlew :app:assembleDebug` |
+| ML | Разбор PGN, паттерны, «надлом», задачи «найди лучший ход», траектория партии (ходы/FEN/оценка) | `POST /api/v1/analyze`, `POST /api/v1/tasks`, Swagger `/docs` |
+| Backend | Очередь импорта, кэш разбора, витрина API, тренировки с SRS, замер «до/после», рейтинг | `POST /api/v1/import`, `GET /api/v1/insights`, `GET /api/v1/games/{id}`, `GET /api/v1/training/progress` |
+| Android | Онбординг → Home → Диагноз → Разбор партии → Тренировка → Прогресс; светлая/тёмная темы, слон-логотип | `./gradlew :app:assembleDebug` |
 
 ## Быстрый старт
 
