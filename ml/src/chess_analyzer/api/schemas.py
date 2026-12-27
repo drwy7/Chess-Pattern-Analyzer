@@ -84,6 +84,12 @@ class GameOut(BaseModel):
     phases: list[PhaseStatOut]
     breaking_point: BreakingPointOut | None = None
     errors: list[ErrorOut]
+    # Траектория партии для экрана разбора: ходы (SAN), позиции после каждого
+    # полухода включая стартовую (FEN) и оценка (cp, с точки зрения белых),
+    # выровненная с fens: evals[0] — стартовая позиция, evals[i+1] — после moves[i].
+    moves: list[str] = []
+    fens: list[str] = []
+    evals: list[int] = []
 
 
 class EvidenceOut(BaseModel):

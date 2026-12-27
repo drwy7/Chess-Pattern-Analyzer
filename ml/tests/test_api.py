@@ -54,6 +54,18 @@ def test_analyze_returns_games_and_meta() -> None:
     assert body["games"][0]["accuracy"] <= 100
 
 
+def test_game_includes_trajectory_for_review() -> None:
+    response = _client().post("/api/v1/analyze", json={"pgn": PGN, "player": "Bob"})
+
+    assert response.status_code == 200
+    game = response.json()["games"][0]
+    assert game["moves"][0] == "e4"
+    assert len(game["fens"]) == len(game["moves"]) + 1
+    assert len(game["evals"]) == len(game["fens"])
+    assert game["fens"][0].startswith("rnbqkbnr/pppppppp/8/8")
+    assert game["evals"][0] == 0
+
+
 def test_analyze_unknown_player_is_422() -> None:
     response = _client().post(
         "/api/v1/analyze",

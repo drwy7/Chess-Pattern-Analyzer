@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import chess
+
 from chess_analyzer.api.schemas import (
     AnalyzeResponse,
     BreakingPointOut,
@@ -23,11 +25,33 @@ from chess_analyzer.service import AnalysisResult, TaskResult
 MAX_ERRORS_PER_GAME = 8
 
 
+def _trajectory(analysis: GameAnalysis) -> tuple[list[str], list[str], list[int]]:
+    """Ходы, FEN-ы по полуходам и кривая оценки для экрана разбора партии."""
+    game = analysis.game
+    board = chess.Board(game.initial_fen) if game.initial_fen else chess.Board()
+    fens = [board.fen()]
+    moves: list[str] = []
+    for ply in analysis.plies:
+        try:
+            board.push_san(ply.san)
+        except ValueError:
+            break
+        moves.append(ply.san)
+        fens.append(board.fen())
+
+    evals = [analysis.plies[0].score_before] if analysis.plies else []
+    evals = (evals + [ply.score_after for ply in analysis.plies])[: len(fens)]
+    while len(evals) < len(fens):
+        evals.append(evals[-1] if evals else 0)
+    return moves, fens, evals
+
+
 def _game_out(analysis: GameAnalysis) -> GameOut:
     game = analysis.game
     metrics = analysis.metrics
     breaking = analysis.breaking_point
     top_errors = sorted(analysis.errors, key=lambda error: error.cp_loss, reverse=True)
+    moves, fens, evals = _trajectory(analysis)
 
     return GameOut(
         game_id=game.game_id,
@@ -77,6 +101,9 @@ def _game_out(analysis: GameAnalysis) -> GameOut:
             )
             for error in top_errors[:MAX_ERRORS_PER_GAME]
         ],
+        moves=moves,
+        fens=fens,
+        evals=evals,
     )
 
 
