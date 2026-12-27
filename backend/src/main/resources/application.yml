@@ -1,4 +1,4 @@
-server:
+﻿server:
   port: ${BACKEND_PORT:8080}
   shutdown: graceful
 
@@ -27,7 +27,7 @@ app:
   # OAuth с client_id — отдельный этап M6, сюда не подставляется.
   lichess-token: ${LICHESS_TOKEN:}
   # Версия методики разбора: при смене формулы старые разборы пересчитываются.
-  analysis-version: "2"
+  analysis-version: "3"
   # Потолок импорта за один запрос: очередь в M2 позволяет 50.
   import-limit: 50
   # Глубина Stockfish; в ML дополнительно зажата MAX_DEPTH=10.

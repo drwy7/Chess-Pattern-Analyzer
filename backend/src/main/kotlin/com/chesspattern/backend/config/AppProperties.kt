@@ -1,4 +1,4 @@
-package com.chesspattern.backend.config
+﻿package com.chesspattern.backend.config
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 
@@ -10,7 +10,7 @@ data class AppProperties(
     val version: String = "0.1.0",
     val mlServiceUrl: String = "http://localhost:8000",
     /** Версия методики разбора: по ней решается, что пора пересчитать. */
-    val analysisVersion: String = "2",
+    val analysisVersion: String = "3",
     /** Потолок импорта за один запрос. Очередь позволяет поднять до 50. */
     val importLimit: Int = 50,
     val analysisDepth: Int = 10,

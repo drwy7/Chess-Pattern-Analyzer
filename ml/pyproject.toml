@@ -21,6 +21,11 @@ dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
 ]
+# Maia-2 — человеческая ось MMMP (M4): torch CPU ~600 МБ + веса model_dir ~280 МБ.
+maia = [
+    "maia2>=0.11.0",
+    "torch>=2.8.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

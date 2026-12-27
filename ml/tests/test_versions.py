@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
@@ -26,5 +26,5 @@ def test_meta_contains_analysis_and_engine_versions() -> None:
 
     assert response.status_code == 200
     meta = response.json()["meta"]
-    assert meta["analysis_version"] == "2"
+    assert meta["analysis_version"] == "3"
     assert meta["engine_version"]
