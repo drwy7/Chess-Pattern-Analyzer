@@ -18,7 +18,9 @@ PGN ──▶ разбор ходов и часов ──▶ оценки дв�
 - cp-loss на каждый ход, точность по формуле Lichess, классификация фаз (дебют/миттельшпиль/эндшпиль).
 - Ошибки: неточность ≥ 50 cp, ошибка ≥ 100 cp, зевок ≥ 200 cp (настраивается).
 - Детекторы сквозных паттернов (см. таблицу ниже).
-- Гипотеза «надлома» (breaking point) — сдвиг средних по окну ходов.
+- **«Надлом» (M4)** — формальное определение non-immediate blunder: тихий ход
+  (`cp_loss < 100`), после которого оценка игрока устойчиво ниже, чем до хода,
+  на горизонте 4 полуходов (средняя просадка ≥ 80 cp). См. `patterns/breaking_point.py`.
 - HTTP API: `GET /health`, `POST /api/v1/analyze`, Swagger на `/docs`.
 
 ## Запуск
@@ -85,6 +87,34 @@ Content-Type: application/json
 и `evidence` — конкретные партии и ходы, чтобы вывод можно было проверить, а не принять на веру.
 
 **Сквозной паттерн требует нескольких партий.** Одна партия даёт метрики и «надлом», но не паттерн.
+
+## M4: данные, признаки и residual-подход
+
+| Модуль | Что делает |
+|---|---|
+| `dataset/` | датасет из payload-ов (`MoveSample`: cpl, ΔS, MMMP, метки `is_blunder`/`is_breaking`), JSONL, **хронологический** сплит и GroupKFold по `game_id` |
+| `residual/baseline.py` | `ResidualBaseline`: ожидаемый cp-loss по корзине рейтинга (100 Elo) и фазе; residual = факт − норма |
+| `residual/plateau.py` | калибровка «застоя»: полоса 100 Elo / 50 партий, первые 20 — калибровочные |
+| `features/stability.py` | ΔS — Curvature-Based Stability (средняя \|вторая разность\| траектории) |
+| `engine/maia.py` | **Maia-2 (MMMP)**: `maia2` rapid, CPU-torch; `mmmp_score = 1 − P(ход | позиция, Elo игрока, Elo соперника)`. Веса в `MAIA_MODEL_DIR` (вне git) |
+| `models/` | `LogisticRegression` (pure Python), precision/recall/F1, GroupKFold-CV и хронологический holdout |
+| `scripts/validate_m4.py` | payload JSON → датасет → отчёт валидации |
+
+**Статус валидации — не пройдена.** На 20 партиях (`d14w7`, 728 ходов, 15 надломов):
+CV recall 0.0, precision не определён, accuracy 0.978 (ловушка дисбаланса).
+MMMP посчитан для 728/728 ходов (Maia-2 rapid), но классы не разделяет.
+Подробно: [../docs/validation.md](../docs/validation.md). Датасет личный — в `.tmp/`, не в git.
+
+### Maia-2 (MMMP)
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[maia]"   # torch CPU 2.8 ~600 МБ + maia2
+$env:MAIA_MODEL_DIR = "..\.tmp\maia2_models"             # сюда скачается rapid_model.pt (~280 МБ)
+.\.venv\Scripts\python.exe scripts\validate_m4.py --help # флаг --maia
+```
+
+Веса качает `maia2.model.from_pretrained` при первом `load_maia()`; в git они не идут.
+Инференс CPU ~0.02 с/позиция. Без `maia2`/весов — `MaiaUnavailable`, датасет учится без MMMP.
 
 ## Структура пакета
 
