@@ -15,7 +15,18 @@ class AnalysisPayload(
     val inaccuracies: Int,
     val errors: List<ParsedError>,
     val breakingPoint: ParsedBreakingPoint?,
+    val phases: List<ParsedPhase> = emptyList(),
+    val moves: List<String> = emptyList(),
+    val fens: List<String> = emptyList(),
+    val evals: List<Int> = emptyList(),
 ) {
+
+    data class ParsedPhase(
+        val phase: String,
+        val moves: Int,
+        val avgCpLoss: Double,
+        val errors: Int,
+    )
 
     data class ParsedError(
         val ply: Int,
@@ -72,13 +83,38 @@ class AnalysisPayload(
                 )
             }
 
+            val phases = mutableListOf<ParsedPhase>()
+            root.path("phases").forEach { node ->
+                phases += ParsedPhase(
+                    phase = node.path("phase").asString(""),
+                    moves = node.path("moves").asInt(0),
+                    avgCpLoss = node.path("avg_cp_loss").asDouble(0.0),
+                    errors = node.path("errors").asInt(0),
+                )
+            }
+
+            val moves = mutableListOf<String>()
+            nodeStrings(root.path("moves"), moves)
+            val fens = mutableListOf<String>()
+            nodeStrings(root.path("fens"), fens)
+            val evals = mutableListOf<Int>()
+            root.path("evals").forEach { evals += it.asInt(0) }
+
             return AnalysisPayload(
                 blunders = root.path("blunders").asInt(0),
                 mistakes = root.path("mistakes").asInt(0),
                 inaccuracies = root.path("inaccuracies").asInt(0),
                 errors = errors,
                 breakingPoint = breaking,
+                phases = phases,
+                moves = moves,
+                fens = fens,
+                evals = evals,
             )
+        }
+
+        private fun nodeStrings(node: JsonNode, target: MutableList<String>) {
+            node.forEach { target += it.asString("") }
         }
 
         fun parseEvidence(raw: String): List<ParsedEvidence> {

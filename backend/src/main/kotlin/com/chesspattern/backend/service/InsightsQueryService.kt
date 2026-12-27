@@ -44,6 +44,9 @@ data class GameDetail(
     val breakingPoint: BreakingPointView?,
     val errors: List<GameError>,
     val errorsTotal: Int,
+    val moves: List<String> = emptyList(),
+    val fens: List<String> = emptyList(),
+    val evals: List<Int> = emptyList(),
 )
 
 data class BreakingPointView(
@@ -83,6 +86,7 @@ data class InsightSnapshot(
     val generatedAt: Instant,
     val patterns: List<PatternView>,
     val breakingPoint: BreakingSummary?,
+    val rating: Int? = null,
 )
 
 /**
@@ -100,12 +104,12 @@ class InsightsQueryService(
     fun games(player: String, limit: Int): List<GameSummary> {
         val user = users.findByLichessNick(player.trim()) ?: return emptyList()
         return games.findAllByUserIdOrderByPlayedAtDesc(user.id, PageRequest.of(0, limit.coerceIn(1, 100)))
-            .map { game -> summary(game, analyses.findAllByGameId(game.id).firstOrNull()) }
+            .map { game -> summary(game, latestAnalysis(game.id)) }
     }
 
     fun gameDetail(id: UUID, offset: Int, size: Int): GameDetail? {
         val game = games.findById(id).orElse(null) ?: return null
-        val analysis = analyses.findAllByGameId(id).firstOrNull()
+        val analysis = latestAnalysis(id)
         val payload = analysis?.let { AnalysisPayload.parse(it.payload) }
         val allErrors = payload?.errors?.map {
             GameError(
@@ -135,13 +139,16 @@ class InsightsQueryService(
             },
             errors = allErrors.drop(offset.coerceAtLeast(0)).take(size.coerceIn(1, 100)),
             errorsTotal = allErrors.size,
+            moves = payload?.moves ?: emptyList(),
+            fens = payload?.fens ?: emptyList(),
+            evals = payload?.evals ?: emptyList(),
         )
     }
 
     fun insights(player: String): InsightSnapshot? {
         val user = users.findByLichessNick(player.trim()) ?: return null
         val userGames = games.findAllByUserIdOrderByPlayedAtDesc(user.id, PageRequest.of(0, 100))
-        val userAnalyses = userGames.mapNotNull { analyses.findAllByGameId(it.id).firstOrNull() }
+        val userAnalyses = userGames.mapNotNull { latestAnalysis(it.id) }
 
         val patternViews = patterns.findAllByUserIdOrderByComputedAtDesc(user.id).map(::toPatternView)
 
@@ -165,8 +172,21 @@ class InsightsQueryService(
             generatedAt = Instant.now(),
             patterns = patternViews,
             breakingPoint = summary,
+            rating = ratingOrNull(userGames.firstOrNull(), player),
         )
     }
+
+    /** Рейтинг игрока — из последней партии (Elo в PGN-заголовках). */
+    private fun ratingOrNull(game: GameEntity?, player: String): Int? {
+        val latest = game ?: return null
+        val white = Regex("""\[WhiteElo\s+"(\d+)"\]""").find(latest.pgn)?.groupValues?.get(1)?.toIntOrNull()
+        val black = Regex("""\[BlackElo\s+"(\d+)"\]""").find(latest.pgn)?.groupValues?.get(1)?.toIntOrNull()
+        return if (latest.white.trim().equals(player.trim(), ignoreCase = true)) white else black
+    }
+
+    /** Актуальный разбор: при смене версии методики в таблице лежат и старые, и новые строки. */
+    private fun latestAnalysis(gameId: UUID): AnalysisEntity? =
+        analyses.findAllByGameId(gameId).maxByOrNull { it.createdAt }
 
     private fun summary(game: GameEntity, analysis: AnalysisEntity?): GameSummary {
         val payload = analysis?.let { AnalysisPayload.parse(it.payload) }

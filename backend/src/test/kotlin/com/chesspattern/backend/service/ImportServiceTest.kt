@@ -125,7 +125,7 @@ class ImportServiceTest {
         val user = users.findByLichessNick("tester")!!
         val stored = games.findAllByUserIdOrderByPlayedAtDesc(user.id, PageRequest.of(0, 100))
         assertEquals(2, stored.size)
-        val analysed = stored.mapNotNull { analyses.findByGameIdAndAnalysisVersion(it.id, "1") }
+        val analysed = stored.mapNotNull { analyses.findByGameIdAndAnalysisVersion(it.id, "2") }
         assertEquals(2, analysed.size)
         // Порядок зависит от played_at (у одной партии даты нет), поэтому сравниваем набор.
         assertEquals(setOf(81.5, 77.0), analysed.map { it.accuracy }.toSet())

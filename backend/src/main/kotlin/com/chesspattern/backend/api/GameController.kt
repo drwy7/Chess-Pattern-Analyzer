@@ -53,6 +53,9 @@ data class GameDetailResponse(
     val breakingPoint: BreakingPointView?,
     val errors: List<GameError>,
     val errorsTotal: Int,
+    val moves: List<String> = emptyList(),
+    val fens: List<String> = emptyList(),
+    val evals: List<Int> = emptyList(),
 )
 
 data class EvidenceResponse(
@@ -92,6 +95,7 @@ data class InsightsResponse(
     val generatedAt: Instant,
     val patterns: List<PatternResponse>,
     val breakingPoint: BreakingSummary?,
+    val rating: Int? = null,
 )
 
 @RestController
@@ -121,6 +125,9 @@ class GameController(private val query: InsightsQueryService) {
                 breakingPoint = detail.breakingPoint,
                 errors = detail.errors,
                 errorsTotal = detail.errorsTotal,
+                moves = detail.moves,
+                fens = detail.fens,
+                evals = detail.evals,
             ),
         )
     }
@@ -140,6 +147,7 @@ class InsightsController(private val query: InsightsQueryService) {
                 generatedAt = snapshot.generatedAt,
                 patterns = snapshot.patterns.map(PatternResponse::of),
                 breakingPoint = snapshot.breakingPoint,
+                rating = snapshot.rating,
             ),
         )
     }
