@@ -2,7 +2,9 @@ package com.chesspattern.backend.service
 
 import com.chesspattern.backend.domain.TrainingAttemptEntity
 import com.chesspattern.backend.domain.TrainingTaskEntity
+import com.chesspattern.backend.analysis.AnalysisPayload
 import com.chesspattern.backend.ml.MlAnalyzerClient
+import com.chesspattern.backend.repository.AnalysisRepository
 import com.chesspattern.backend.repository.GameRepository
 import com.chesspattern.backend.repository.TrainingAttemptRepository
 import com.chesspattern.backend.repository.TrainingTaskRepository
@@ -49,6 +51,21 @@ data class TrainingStats(
     val accuracy: Double,
 )
 
+data class WindowMetrics(
+    val games: Int,
+    val avgCpLoss: Double?,
+)
+
+data class TrainingProgress(
+    val player: String,
+    val since: Instant?,
+    val targetPhase: String?,
+    val before: WindowMetrics,
+    val after: WindowMetrics,
+    val deltaPercent: Double?,
+    val note: String?,
+)
+
 /**
  * Тренировки: задачи из собственных ошибок + минимальный SRS.
  *
@@ -62,6 +79,7 @@ class TrainingService(
     private val games: GameRepository,
     private val tasks: TrainingTaskRepository,
     private val attempts: TrainingAttemptRepository,
+    private val analyses: AnalysisRepository,
     private val ml: MlAnalyzerClient,
 ) {
 
@@ -200,6 +218,72 @@ class TrainingService(
         )
     }
 
+    /**
+     * Замер «до/после»: средний cp-loss в фазе, на которую тренировка направлена
+     * (самая частая фаза среди задач), до первой попытки и после неё.
+     * Порог — минимум 3 партии в каждом окне, иначе число не показываем.
+     */
+    @Transactional(readOnly = true)
+    fun progress(player: String): TrainingProgress {
+        val user = users.findByLichessNick(player.trim())
+            ?: throw ImportException("Игрок «$player» не найден")
+        val nick = user.lichessNick ?: player
+
+        val firstAttempt = attempts.findFirstByUserIdOrderByCreatedAtAsc(user.id)?.createdAt
+        val targetPhase = tasks.findAllByUserIdOrderByDueAtAsc(user.id)
+            .groupingBy { it.phase }.eachCount().maxByOrNull { it.value }?.key
+
+        if (firstAttempt == null || targetPhase == null) {
+            return TrainingProgress(
+                player = nick,
+                since = firstAttempt,
+                targetPhase = targetPhase,
+                before = WindowMetrics(0, null),
+                after = WindowMetrics(0, null),
+                deltaPercent = null,
+                note = "Пока нет тренировок — сравнивать нечего.",
+            )
+        }
+
+        val before = mutableListOf<Double>()
+        val after = mutableListOf<Double>()
+        val userGames = games.findAllByUserIdOrderByPlayedAtDesc(user.id, PageRequest.of(0, 200))
+        for (game in userGames) {
+            val playedAt = game.playedAt ?: continue
+            val analysis = analyses.findAllByGameId(game.id).maxByOrNull { it.createdAt } ?: continue
+            val phase = AnalysisPayload.parse(analysis.payload).phases.firstOrNull { it.phase == targetPhase }
+                ?: continue
+            if (phase.moves <= 0) continue
+            if (playedAt < firstAttempt) before += phase.avgCpLoss else after += phase.avgCpLoss
+        }
+
+        val beforeAvg = before.takeIf { it.isNotEmpty() }?.average()
+        val afterAvg = after.takeIf { it.isNotEmpty() }?.average()
+        val enough = before.size >= MIN_GAMES_PER_WINDOW && after.size >= MIN_GAMES_PER_WINDOW
+        val delta = if (enough && beforeAvg != null && afterAvg != null && beforeAvg > 0) {
+            (beforeAvg - afterAvg) / beforeAvg * 100.0
+        } else {
+            null
+        }
+
+        return TrainingProgress(
+            player = nick,
+            since = firstAttempt,
+            targetPhase = targetPhase,
+            before = WindowMetrics(before.size, beforeAvg?.let { round1(it) }),
+            after = WindowMetrics(after.size, afterAvg?.let { round1(it) }),
+            deltaPercent = delta?.let { round1(it) },
+            note = if (enough) null else "Мало данных: нужно минимум $MIN_GAMES_PER_WINDOW партий до и после тренировки " +
+                "(сейчас ${before.size} и ${after.size}).",
+        )
+    }
+
+    private fun round1(value: Double): Double = kotlin.math.round(value * 10) / 10
+
     private fun normalize(value: String): String =
         value.trim().lowercase().removeSuffix("+").removeSuffix("#").removeSuffix("!")
+
+    companion object {
+        const val MIN_GAMES_PER_WINDOW = 3
+    }
 }

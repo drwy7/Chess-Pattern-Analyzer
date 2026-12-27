@@ -141,4 +141,9 @@ class TrainingController(private val training: TrainingService) {
     @GetMapping("/stats")
     fun stats(@RequestParam player: String): TrainingStatsResponse =
         TrainingStatsResponse.of(training.stats(player))
+
+    /** Замер «до/после»: cp-loss в целевой фазе на партиях до и после первой тренировки. */
+    @GetMapping("/progress")
+    fun progress(@RequestParam player: String): com.chesspattern.backend.service.TrainingProgress =
+        training.progress(player)
 }

@@ -11,4 +11,6 @@ interface TrainingAttemptRepository : JpaRepository<TrainingAttemptEntity, UUID>
     fun countByUserId(userId: UUID): Long
 
     fun countByUserIdAndCorrect(userId: UUID, correct: Boolean): Long
+
+    fun findFirstByUserIdOrderByCreatedAtAsc(userId: UUID): TrainingAttemptEntity?
 }
