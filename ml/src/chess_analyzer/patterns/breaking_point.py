@@ -1,9 +1,12 @@
-"""Детектор «надлома» (breaking point).
+"""«Надлом» (breaking point) = non-immediate blunder (формальное определение M4).
 
-Формального определения в паспорте проекта пока нет, поэтому здесь
-сознательно простой, объяснимый метод сдвига средних: ищем такой момент,
-после которого средняя потеря на ход резко выше, чем до него. Гипотеза
-уточняется на накопленных данных (см. Roadmap.md, веха M3).
+Ход игрока, который сам по себе не выглядит зевком — немедленная потеря меньше порога
+ошибки (`mistake_cp`), — но после которого оценка с точки зрения игрока устойчиво ниже,
+чем до хода, на всём окне наблюдения из `HORIZON` полуходов.
+
+Смысл: обычный blunder виден сразу по cp_loss; «надлом» — это тихий ход, после которого
+позиция системно сползает. Раньше здесь была эвристика сдвига средних (окно 8+8 ходов);
+она осталась в истории, а текущая формулировка соответствует Passport.md, п. 6.
 """
 
 from __future__ import annotations
@@ -13,8 +16,12 @@ from statistics import mean, median
 
 from chess_analyzer.domain.models import BreakingPoint, GameAnalysis, Phase, PlyEval, Side
 
-WINDOW = 8
-MIN_SWING_CP = 150.0
+# Горизонт наблюдения: 4 полухода (2 хода игрока) — «3–4 полухода» из паспорта.
+HORIZON = 4
+# Немедленная потеря должна быть меньше порога ошибки (mistake_cp=100), иначе это уже зевок.
+IMMEDIATE_MAX_CPL = 100
+# Минимальная средняя просадка оценки за окно наблюдения (в сантипешках, с точки зрения игрока).
+MIN_DECLINE_CP = 80.0
 
 
 @dataclass(frozen=True)
@@ -25,44 +32,72 @@ class BreakingPointSummary:
     dominant_phase: Phase | None
 
 
+def _player_score(score_white: int, side: Side) -> float:
+    """Оценка с точки зрения игрока (белые: cp, чёрные: −cp)."""
+    return float(score_white) if side is Side.WHITE else float(-score_white)
+
+
 def detect_breaking_point(
     plies: tuple[PlyEval, ...],
     side: Side,
-    window: int = WINDOW,
-    min_swing: float = MIN_SWING_CP,
+    horizon: int = HORIZON,
+    immediate_max: int = IMMEDIATE_MAX_CPL,
+    min_decline: float = MIN_DECLINE_CP,
 ) -> BreakingPoint | None:
-    player_plies = [ply for ply in plies if ply.side is side]
-    losses = [ply.cp_loss for ply in player_plies]
-    if len(losses) < window * 2:
+    """Ищет non-immediate blunder: тихий ход + устойчивая просадка оценки после него.
+
+    Условия для кандидата (ход игрока `side` в `plies`):
+    1. `ply.cp_loss < immediate_max` — немедленной потери нет (это не зевок);
+    2. после хода есть `horizon` полуходов окна;
+    3. средняя оценка игрока на окне ниже оценки до хода минимум на `min_decline` cp;
+    4. на всём окне наблюдения оценка строго ниже, чем до хода (устойчиво).
+    Возвращается кандидат с максимальной просадкой.
+    """
+    if len(plies) < horizon:
         return None
 
-    best_swing = 0.0
-    best_index: int | None = None
-    for index in range(window, len(losses) - window + 1):
-        before = mean(losses[index - window : index])
-        after = mean(losses[index : index + window])
-        swing = after - before
-        if swing > best_swing:
-            best_swing = swing
-            best_index = index
+    best_decline = 0.0
+    best_anchor: PlyEval | None = None
+    best_window: tuple[PlyEval, ...] = ()
 
-    if best_index is None or best_swing < min_swing:
+    for index, ply in enumerate(plies):
+        if ply.side is not side:
+            continue
+        if ply.cp_loss >= immediate_max:
+            continue
+        window = plies[index + 1 : index + 1 + horizon]
+        if len(window) < horizon:
+            break
+
+        pre = _player_score(ply.score_before, side)
+        after_values = [_player_score(item.score_after, side) for item in window]
+        avg_after = mean(after_values)
+        decline = pre - avg_after
+        if decline < min_decline:
+            continue
+        # Устойчивость: ни одна точка окна не должна возвращаться выше старта.
+        if any(value >= pre for value in after_values):
+            continue
+        if decline > best_decline:
+            best_decline = decline
+            best_anchor = ply
+            best_window = window
+
+    if best_anchor is None:
         return None
 
-    anchor = player_plies[best_index]
-    end = player_plies[min(best_index + window - 1, len(player_plies) - 1)]
     return BreakingPoint(
-        ply=anchor.ply,
-        san=anchor.san,
-        phase=anchor.phase,
-        window_cp_loss=sum(losses[best_index : best_index + window]),
-        score_before=anchor.score_before,
-        score_after=end.score_after,
+        ply=best_anchor.ply,
+        san=best_anchor.san,
+        phase=best_anchor.phase,
+        window_cp_loss=int(round(best_decline)),
+        score_before=best_anchor.score_before,
+        score_after=best_window[-1].score_after,
     )
 
 
 def summarize_breaking_points(analyses: tuple[GameAnalysis, ...]) -> BreakingPointSummary | None:
-    """Сводка: как часто и на каком ходу случается надлом (сырая метрика M3)."""
+    """Сводка: как часто и на каком ходу случается надлом (сырая метрика)."""
     points = [analysis.breaking_point for analysis in analyses if analysis.breaking_point]
     if not points:
         return None
