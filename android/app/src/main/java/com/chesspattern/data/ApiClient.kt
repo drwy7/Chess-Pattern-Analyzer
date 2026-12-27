@@ -46,6 +46,7 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
                 white = item.optString("white"),
                 black = item.optString("black"),
                 result = item.optString("result"),
+                playedAt = item.optStringOrNull("playedAt"),
                 accuracy = item.optDoubleOrNull("accuracy"),
                 blunders = item.optIntOrNull("blunders"),
                 mistakes = item.optIntOrNull("mistakes"),
@@ -53,6 +54,35 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
                 analysed = item.optBoolean("analysed", false),
             )
         }
+    }
+
+    fun gameDetail(id: String): GameDetail {
+        val root = JSONObject(request("/api/v1/games/${encode(id)}?size=100"))
+        val errorsJson = root.optJSONArray("errors") ?: JSONArray()
+        return GameDetail(
+            id = root.getString("id"),
+            white = root.optString("white"),
+            black = root.optString("black"),
+            result = root.optString("result"),
+            accuracy = root.optDoubleOrNull("accuracy"),
+            errors = (0 until errorsJson.length()).map { index ->
+                val item = errorsJson.getJSONObject(index)
+                GameError(
+                    ply = item.optInt("ply"),
+                    san = item.optString("san"),
+                    cpLoss = item.optInt("cpLoss"),
+                    phase = item.optString("phase"),
+                    severity = item.optString("severity"),
+                    clock = item.optDoubleOrNull("clock"),
+                )
+            },
+            errorsTotal = root.optInt("errorsTotal", 0),
+            moves = root.optStringList("moves"),
+            fens = root.optStringList("fens"),
+            evals = (root.optJSONArray("evals") ?: JSONArray()).let { array ->
+                (0 until array.length()).map { array.optInt(it) }
+            },
+        )
     }
 
     fun insights(player: String): Insights {
@@ -93,6 +123,80 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
             gamesAnalysed = root.optInt("gamesAnalysed", 0),
             patterns = patterns.sortedByDescending { it.severity * it.confidence },
             breakingPoint = breaking,
+            rating = root.optIntOrNull("rating"),
+        )
+    }
+
+    /** Задачи «найди лучший ход» из собственных ошибок (ML пересчитывает разбор). */
+    fun trainingGenerate(player: String, count: Int = 10): GeneratedTasks {
+        val body = JSONObject().put("player", player).put("count", count).toString()
+        val root = JSONObject(request("/api/v1/training/generate", method = "POST", body = body))
+        return GeneratedTasks(
+            created = root.optInt("created"),
+            skippedExisting = root.optInt("skippedExisting"),
+            totalTasks = root.optInt("totalTasks"),
+            note = root.optStringOrNull("note"),
+        )
+    }
+
+    /** Ближайшая задача; null — если повторять нечего (204). */
+    fun trainingNext(player: String): TrainingTask? {
+        val text = request("/api/v1/training/next?player=${encode(player)}")
+        if (text.isBlank()) return null
+        val item = JSONObject(text)
+        return TrainingTask(
+            id = item.getString("id"),
+            fen = item.optString("fen"),
+            phase = item.optString("phase"),
+            severity = item.optString("severity"),
+            cpLoss = item.optInt("cpLoss"),
+            ply = item.optInt("ply"),
+            promptPly = item.optInt("promptPly"),
+        )
+    }
+
+    fun trainingAnswer(player: String, taskId: String, move: String, durationMs: Int): TrainingAnswer {
+        val body = JSONObject()
+            .put("player", player)
+            .put("taskId", taskId)
+            .put("move", move)
+            .put("durationMs", durationMs)
+            .toString()
+        val root = JSONObject(request("/api/v1/training/answer", method = "POST", body = body))
+        return TrainingAnswer(
+            correct = root.optBoolean("correct"),
+            correctMoveSan = root.optString("correctMoveSan"),
+            correctMoveUci = root.optString("correctMoveUci"),
+            dueAt = root.optStringOrNull("dueAt"),
+            intervalDays = root.optInt("intervalDays"),
+            reps = root.optInt("reps"),
+        )
+    }
+
+    fun trainingStats(player: String): TrainingStats {
+        val root = JSONObject(request("/api/v1/training/stats?player=${encode(player)}"))
+        return TrainingStats(
+            totalTasks = root.optInt("totalTasks"),
+            dueNow = root.optInt("dueNow"),
+            attempts = root.optInt("attempts"),
+            correctAnswers = root.optInt("correctAnswers"),
+            accuracy = root.optDouble("accuracy", 0.0),
+        )
+    }
+
+    fun trainingProgress(player: String): TrainingProgress {
+        val root = JSONObject(request("/api/v1/training/progress?player=${encode(player)}"))
+        fun window(node: JSONObject?): ProgressWindow = ProgressWindow(
+            games = node?.optInt("games") ?: 0,
+            avgCpLoss = node?.optDoubleOrNull("avgCpLoss"),
+        )
+        return TrainingProgress(
+            player = root.optString("player", player),
+            targetPhase = root.optStringOrNull("targetPhase"),
+            before = window(root.optJSONObject("before")),
+            after = window(root.optJSONObject("after")),
+            deltaPercent = root.optDoubleOrNull("deltaPercent"),
+            note = root.optStringOrNull("note"),
         )
     }
 
@@ -137,6 +241,14 @@ class ApiClient(private val baseUrl: String = BASE_URL) {
 
     private fun JSONObject.optIntOrNull(key: String): Int? =
         if (has(key) && !isNull(key)) optInt(key) else null
+
+    private fun JSONObject.optStringOrNull(key: String): String? =
+        if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
+
+    private fun JSONObject.optStringList(key: String): List<String> {
+        val array = optJSONArray(key) ?: return emptyList()
+        return (0 until array.length()).map { array.optString(it) }
+    }
 
     companion object {
         /** 10.0.2.2 — localhost машины из Android-эмулятора. */
